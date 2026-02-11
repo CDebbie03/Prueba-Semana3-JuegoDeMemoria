@@ -1,73 +1,119 @@
-import React, {createContext, useContext, useMemo, useState, useEffect} from "react";
-import type {Carta} from "../modelos/carta";
-import type {Partida, ResultadoPartida} from "../modelos/Partida";
-import {barajar} from "../utils/barajar";
-import {Alert} from "react-native";
+import React, { createContext, useContext, useState } from "react";
+
+type Carta = {
+  id: number;
+  valor: string;
+  volteada: boolean;
+  encontrada: boolean;
+};
 
 type JuegoContextoTipo = {
-    partidas: Partida[];
-    totalPartidas:number;
-    enJuego:boolean;
-    terminado:boolean;
-    bloqueado:boolean;
-    mensaje:string;
-    cartas:Carta[];
-    iniciarJuego: () => void;
-    reiniciarJuego: () => void;
-    salir: () => void;
-    tocarCarta: (indice: number) => void;
+  cartas: Carta[];
+  mensaje: string;
+  jugando: boolean;
+  iniciar: () => void;
+  tocarCarta: (id: number) => void;
 };
-const JuegoContexto = createContext<JuegoContextoTipo | undefined>(undefined);
-function idSimple(){
-    return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
+const JuegoContexto = createContext<JuegoContextoTipo | null>(null);
 
+function crearMazo(): Carta[] {
+  const letras = ["A", "B", "C", "D"];
+  const valores = [...letras, ...letras];
+
+  const mazo: Carta[] = valores.map((valor, id) => ({
+    id,
+    valor,
+    volteada: false,
+    encontrada: false,
+  }));
+
+  // este es para mantener un barajado simple
+  return mazo.sort(() => Math.random() - 0.5);
 }
 
-function fechaLegible(){
-    return new Date().toLocaleString();
+export function JuegoProveedor({ children }: { children: React.ReactNode }) {
+  const [cartas, setCartas] = useState<Carta[]>([]);
+  const [jugando, setJugando] = useState(false);
+  const [mensaje, setMensaje] = useState("");
+  const [primera, setPrimera] = useState<number | null>(null);
 
-}
-function crearCartas(): Carta[]{
-    const valores = ["A","B","C","D"];
-    const duplicadas = {...valores,...valores};
-    const cartas: Carta [] = duplicadas.map((valor) => ({
-        id:idSimple(),
-        valor,
-        volteada:false,
-        encontrada:false,
-    }));
-    return barajar(cartas);
-}
-export function JuegoProveedor({children}: {children: React.ReactNode  }) {
-const [partidas,setPartidas] = useState<Partida[]>([]);
-const registrarPartida = (resultado: ResultadoPartida) => {
-    const nueva: Partida = {
-        id: idSimple(),
-        fecha: fechaLegible(),
-        resultado,
-    };
-    setPartidas((prev) => [nueva, ...prev]);
-    };
+  const iniciar = () => {
+    setCartas(crearMazo());
+    setJugando(true);
+    setMensaje("Encuentra las parejas.");
+    setPrimera(null);
+  };
 
-    const value = useMemo(
-        () => ({
-            partidas, 
-            totalPartidas: partidas.length,
-             registrarPartida,
-        }),
-        [partidas]
+  const terminar = (texto: string) => {
+    setJugando(false);
+    setPrimera(null);
+    setMensaje(texto);
+  };
+
+  const marcarComoVolteada = (id: number) => {
+    setCartas((prev) =>
+      prev.map((carta) => (carta.id === id ? { ...carta, volteada: true } : carta))
     );
+  };
 
+  const marcarComoEncontradas = (id1: number, id2: number) => {
+    setCartas((prev) =>
+      prev.map((carta) =>
+        carta.id === id1 || carta.id === id2 ? { ...carta, encontrada: true } : carta
+      )
+    );
+  };
 
-return <JuegoContexto.Provider value={value}>{children}</JuegoContexto.Provider>;
+  const obtenerCarta = (id: number, lista: Carta[]) => lista.find((carta) => carta.id === id);
+
+  const tocarCarta = (id: number) => {
+    if (!jugando) return;
+
+    const cartaActual = obtenerCarta(id, cartas);
+    if (!cartaActual) return;
+
+    if (cartaActual.encontrada || cartaActual.volteada) return;
+
+    // Aqui hacemos que se de vuelta la carta que el usuario toco
+    marcarComoVolteada(id);
+
+    /*validaciones para el toque de la carta*/
+    if (primera === null) {
+      setPrimera(id);
+      setMensaje("");
+      return;
+    }
+
+    const cartaPrimera = obtenerCarta(primera, cartas);
+
+    if (!cartaPrimera) {
+      setPrimera(null);
+      setMensaje("");
+      return;
+    }
+
+    if (primera === id) return;
+    if (cartaPrimera.valor === cartaActual.valor) {
+      marcarComoEncontradas(primera, id);
+      setMensaje("¡Esooo! le diste al blanco.");
+      setPrimera(null);
+      return;
+    }
+
+    // cuanfo las cartas no coinciden el juego vuelve a comenzar
+    terminar("sorry, perdiste. hazlo otra vez");
+  };
+
+  return (
+    <JuegoContexto.Provider value={{ cartas, mensaje, jugando, iniciar, tocarCarta }}>
+      {children}
+    </JuegoContexto.Provider>
+  );
 }
 
-export function usarJuegoContexto() {
-    const ctx = useContext(JuegoContexto);
-    if(!ctx)
-        throw new Error("usarJuegoContexto debe usarse dentro de un JuegoProveedor");
-        return ctx;
-    
+export function usarJuego() {
+  const ctx = useContext(JuegoContexto);
+  if (!ctx) throw new Error("usarJuego debe usarse dentro de JuegoProveedor");
+  return ctx;
 }
-    
